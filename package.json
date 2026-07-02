@@ -1,0 +1,23 @@
+{
+  "name": "bank-payment-integration",
+  "version": "1.0.0",
+  "description": "Enterprise Node.js Bank Payment Integration",
+  "main": "app.js",
+  "scripts": {
+    "start": "node app.js",
+    "dev": "nodemon --ignore temp --ignore output --ignore node_modules app.js",
+    "db:init": "node scripts/dbSetup.js",
+    "db:check": "node scripts/dbCheck.js",
+    "test:e2e:bank": "node scripts/e2eBankFlow.js"
+  },
+  "dependencies": {
+    "aws-sdk": "^2.1693.0",
+    "dotenv": "^16.6.1",
+    "express": "^4.22.2",
+    "multer": "^2.2.0",
+    "mysql2": "^3.22.5",
+    "node-cron": "^3.0.3",
+    "nodemon": "^3.1.14",
+    "ssh2-sftp-client": "^10.0.3"
+  }
+}

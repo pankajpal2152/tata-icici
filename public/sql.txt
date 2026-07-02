@@ -1,0 +1,173 @@
+-- BANK PAYMENT INTEGRATION DATABASE SCRIPT
+-- Database Name: payment_system
+-- Purpose: Local XAMPP/MySQL setup for the TPCDT bank payment integration.
+-- Updated for latest architecture:
+--   1. S3 folders are upload-payment-file/, response-payment-file/, and archive-payment-file/.
+--   2. One TXT file can contain multiple transactions.
+--   3. File processing state is tracked in database tables.
+--   4. Handoff -> outbound delivery -> bank/mock bank -> inbound polling -> reconciliation -> DB UTR update.
+--   5. Reconciliation moves processed response files to archive-payment-file/.
+
+CREATE DATABASE IF NOT EXISTS payment_system
+  CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+
+USE payment_system;
+
+CREATE TABLE IF NOT EXISTS payment_batches (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    batch_file_name VARCHAR(255) NOT NULL,
+    source_system VARCHAR(50) NOT NULL DEFAULT 'UI',
+    batch_reference VARCHAR(255) NULL,
+    s3_key VARCHAR(500) NULL,
+    status VARCHAR(50) NOT NULL DEFAULT 'GENERATING',
+    payment_count INT NOT NULL DEFAULT 0,
+    total_amount DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+    file_checksum VARCHAR(128) NULL,
+    error_message VARCHAR(500) NULL,
+    generated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    sent_to_bank_at TIMESTAMP NULL DEFAULT NULL,
+    bank_response_received_at TIMESTAMP NULL DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_payment_batches_file_name (batch_file_name),
+    KEY idx_payment_batches_s3_key (s3_key),
+    KEY idx_payment_batches_status (status),
+    KEY idx_payment_batches_source_system (source_system)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS payments (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    transaction_id VARCHAR(100) NOT NULL,
+    amount DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+    status VARCHAR(50) NOT NULL DEFAULT 'PENDING_PROCESSING',
+    batch_id BIGINT UNSIGNED NULL,
+    batch_file_name VARCHAR(255) NULL,
+    bank_response_file_name VARCHAR(255) NULL,
+    utr_number VARCHAR(100) NULL,
+    remarks VARCHAR(500) NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_payments_transaction_id (transaction_id),
+    KEY idx_payments_status (status),
+    KEY idx_payments_batch_id (batch_id),
+    KEY idx_payments_batch_file_name (batch_file_name),
+    KEY idx_payments_utr_number (utr_number),
+    CONSTRAINT fk_payments_batch
+        FOREIGN KEY (batch_id)
+        REFERENCES payment_batches(id)
+        ON DELETE SET NULL
+        ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS payment_logs (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    transaction_id VARCHAR(100) NOT NULL,
+    old_status VARCHAR(50) NULL,
+    new_status VARCHAR(50) NULL,
+    log_message VARCHAR(1000) NULL,
+    source_file_name VARCHAR(255) NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_payment_logs_transaction_id (transaction_id),
+    KEY idx_payment_logs_source_file_name (source_file_name),
+    KEY idx_payment_logs_created_at (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS file_processing_logs (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    direction VARCHAR(30) NOT NULL,
+    file_name VARCHAR(255) NOT NULL,
+    file_key VARCHAR(500) NOT NULL,
+    status VARCHAR(50) NOT NULL,
+    message VARCHAR(1000) NULL,
+    last_modified_at TIMESTAMP NULL DEFAULT NULL,
+    processed_at TIMESTAMP NULL DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_file_logs_direction_key_status (direction, file_key, status),
+    KEY idx_file_logs_file_name (file_name),
+    KEY idx_file_logs_status (status),
+    KEY idx_file_logs_processed_at (processed_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS watcher_state (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    watcher_name VARCHAR(100) NOT NULL,
+    state_key VARCHAR(255) NOT NULL,
+    state_value TEXT NULL,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_watcher_state_name_key (watcher_name, state_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Demo seed rows used by the UI Seed Demo Data button.
+-- These rows represent the Pending Processing screen.
+INSERT INTO payments (transaction_id, amount, status)
+VALUES
+    ('OTP_96', 1.00, 'PENDING_PROCESSING'),
+    ('OTP_99', 0.50, 'PENDING_PROCESSING'),
+    ('OTP_104', 20.00, 'PENDING_PROCESSING'),
+    ('OTP_118', 2.00, 'PENDING_PROCESSING'),
+    ('OTP_142', 2000.00, 'PENDING_PROCESSING'),
+    ('P0070', 6000.00, 'PENDING_PROCESSING'),
+    ('P0163', 165200.00, 'PENDING_PROCESSING'),
+    ('P0173', 249975.00, 'PENDING_PROCESSING'),
+    ('P0177', 27000.00, 'PENDING_PROCESSING'),
+    ('P0180', 3000.00, 'PENDING_PROCESSING')
+ON DUPLICATE KEY UPDATE
+    amount = VALUES(amount),
+    status = VALUES(status),
+    batch_id = NULL,
+    batch_file_name = NULL,
+    bank_response_file_name = NULL,
+    utr_number = NULL,
+    remarks = NULL;
+
+-- Useful local verification queries.
+
+-- Check table row counts.
+SELECT 'payments' AS table_name, COUNT(*) AS total_rows FROM payments
+UNION ALL
+SELECT 'payment_batches', COUNT(*) FROM payment_batches
+UNION ALL
+SELECT 'payment_logs', COUNT(*) FROM payment_logs
+UNION ALL
+SELECT 'file_processing_logs', COUNT(*) FROM file_processing_logs
+UNION ALL
+SELECT 'watcher_state', COUNT(*) FROM watcher_state;
+
+-- Check payment status distribution.
+SELECT status, COUNT(*) AS total
+FROM payments
+GROUP BY status
+ORDER BY status;
+
+-- Check latest batches.
+SELECT id, batch_file_name, s3_key, status, payment_count, total_amount,
+       generated_at, sent_to_bank_at, bank_response_received_at
+FROM payment_batches
+ORDER BY id DESC
+LIMIT 10;
+
+-- Check latest file processing logs.
+SELECT direction, file_name, file_key, status, message, processed_at
+FROM file_processing_logs
+ORDER BY id DESC
+LIMIT 10;
+
+-- Check closed/success payments with UTR.
+SELECT transaction_id, amount, status, utr_number, batch_file_name,
+       bank_response_file_name, updated_at
+FROM payments
+WHERE status IN ('SUCCESS', 'FAILED')
+ORDER BY updated_at DESC;
+
+-- Local run commands:
+-- npm install
+-- npm run db:init
+-- npm run db:check
+-- npm run test:e2e:bank
+-- npm run dev

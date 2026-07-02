@@ -1,0 +1,69 @@
+DEV SERVER DEPLOYMENT CHECKLIST
+===============================
+
+1. Install dependencies:
+npm install
+
+2. Configure env:
+DB_ENABLED=true
+USE_REAL_SERVICES=true
+UPLOAD_PAYMENT_FILE_PREFIX=upload-payment-file/
+RESPONSE_PAYMENT_FILE_PREFIX=response-payment-file/
+ARCHIVE_PAYMENT_FILE_PREFIX=archive-payment-file/
+OUTBOUND_WATCH_PREFIX=upload-payment-file/
+INBOUND_WATCH_PREFIX=response-payment-file/
+
+3. Configure MySQL:
+DB_HOST=<host>
+DB_PORT=3306
+DB_USER=<user>
+DB_PASSWORD=<password>
+DB_NAME=payment_system
+
+4. Configure AWS S3:
+AWS_ACCESS_KEY_ID=<key>
+AWS_SECRET_ACCESS_KEY=<secret>
+AWS_REGION=<region>
+S3_BUCKET_NAME=<bucket>
+
+Required folders:
+upload-payment-file/
+response-payment-file/
+archive-payment-file/
+
+5. Configure bank SFTP:
+SFTP_HOST=<bank-ip-or-host>
+SFTP_PORT=22
+SFTP_USER=<username>
+SFTP_PASSWORD=<password>
+SFTP_INPUT_DIR=/Input
+SFTP_OUTPUT_DIR=/Output
+SFTP_ARCHIVE_DIR=/Processed
+
+6. Configure crons:
+OUTBOUND_CRON=* * * * *
+INBOUND_CRON=0 * * * *
+RECONCILIATION_CRON=* * * * *
+
+7. Initialize/check DB:
+npm run db:init
+npm run db:check
+
+8. Start:
+npm start
+
+9. Health:
+GET /health
+GET /health/db
+
+
+PRODUCTION FLOW CHECK
+=====================
+
+1. Laravel sends handoff TXT to Node API.
+2. Confirm file appears in upload-payment-file/.
+3. Confirm outbound service sends it to bank.
+4. Confirm bank response appears on SFTP output.
+5. Confirm inbound poller uploads response to response-payment-file/.
+6. Confirm reconciliation updates DB.
+7. Confirm response file is moved from response-payment-file/ to archive-payment-file/.

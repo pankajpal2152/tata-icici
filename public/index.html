@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>TPCDT Bank Payment Processing</title>
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+    <div class="app-shell">
+        <aside class="sidebar">
+            <button class="collapse-button" aria-label="Collapse menu"></button>
+            <nav class="side-nav" aria-label="Main modules">
+                <a href="#" class="side-link"><span class="side-icon square"></span><span>Annual<br>Projects</span></a>
+                <a href="#" class="side-link"><span class="side-icon calendar"></span><span>Multiyear<br>Projects</span></a>
+                <a href="#" class="side-link active-parent"><span class="side-icon card"></span><span>Payment</span></a>
+                <a href="#" class="side-link sub">Payment<br>Approvals</a>
+                <a href="#" class="side-link sub">One Time<br>Payment</a>
+                <a href="#" class="side-link sub active">Bank<br>Payment<br>Processing</a>
+                <a href="#" class="side-link"><span class="side-icon document"></span><span>Asset</span></a>
+                <a href="#" class="side-link"><span class="side-icon document"></span><span>Reports</span></a>
+                <a href="#" class="side-link"><span class="side-icon document"></span><span>Dashboard</span></a>
+            </nav>
+        </aside>
+
+        <main class="main">
+            <header class="topbar">
+                <div class="brand-cluster">
+                    <div class="brand tpcdt">
+                        <span class="brand-mark"></span>
+                        <span class="brand-text">TPCDT</span>
+                    </div>
+                    <div class="brand tata">
+                        <span class="tata-mark">T</span>
+                        <span class="brand-text">TATA<br>POWER</span>
+                    </div>
+                    <div class="breadcrumb">
+                        <span class="home-icon"></span>
+                        <strong>Bank Payment Processing</strong>
+                        <span>/</span>
+                        <span id="crumbLabel">Pending Processing</span>
+                    </div>
+                </div>
+                <div class="top-actions">
+                    <span>My Access</span>
+                    <span class="bell"></span>
+                    <span class="avatar">S</span>
+                </div>
+            </header>
+
+            <section class="workspace">
+                <div class="tab-strip" role="tablist" aria-label="Payment stages">
+                    <button class="tab active" data-tab="pending" type="button">Pending Processing</button>
+                    <button class="tab" data-tab="initiate" type="button">Initiate Bank Payment</button>
+                    <button class="tab" data-tab="process" type="button">Process to Bank</button>
+                    <button class="tab" data-tab="hold" type="button">On Hold</button>
+                    <button class="tab" data-tab="underProcess" type="button">Payment Under Process</button>
+                    <button class="tab" data-tab="closed" type="button">Closed Payment</button>
+                </div>
+
+                <div class="toolbar">
+                    <input id="searchInput" class="input search" type="search" placeholder="Type To Search">
+                    <input id="dateInput" class="input date" type="date">
+                    <button id="clearFiltersBtn" class="button secondary" type="button">Clear</button>
+                    <div class="toolbar-spacer"></div>
+                    <button id="seedBtn" class="button secondary" type="button">Seed Demo Data</button>
+                    <button id="refreshBtn" class="button secondary" type="button">Refresh</button>
+                </div>
+
+                <div class="table-panel">
+                    <div id="loadingState" class="loading-state hidden">Loading payment records...</div>
+                    <div class="table-scroll">
+                        <table id="paymentsTable" class="payments-table">
+                            <thead id="tableHead"></thead>
+                            <tbody id="tableBody"></tbody>
+                        </table>
+                    </div>
+                    <div id="emptyState" class="empty-state hidden">
+                        No records found for this stage.
+                    </div>
+                </div>
+
+                <div id="stageActionBar" class="stage-action-bar hidden">
+                    <button id="processToBankBtn" class="button success hidden" type="button">Process to Bank</button>
+                    <button id="handoffBtn" class="button primary hidden" type="button">Submit & Generate HandOff</button>
+                </div>
+
+                <section class="monitor-panel" aria-label="Backend flow monitor">
+                    <div class="monitor-header">
+                        <div>
+                            <h2>Backend Flow Monitor</h2>
+                            <p>Use these controls during demo to run the watcher services manually.</p>
+                        </div>
+                        <div class="monitor-actions">
+                            <button id="runOutboundBtn" class="button secondary" type="button">Run Outbound Watcher</button>
+                            <button id="runBankBtn" class="button secondary" type="button">Run Mock Bank</button>
+                            <button id="runInboundBtn" class="button secondary" type="button">Run Inbound Poller</button>
+                            <button id="runReconciliationBtn" class="button secondary" type="button">Run Reconciliation</button>
+                        </div>
+                    </div>
+                    <div id="handoffNotice" class="handoff-notice hidden"></div>
+                    <div class="monitor-grid">
+                        <div>
+                            <h3>Recent Batches</h3>
+                            <div id="batchList" class="activity-list"></div>
+                        </div>
+                        <div>
+                            <h3>File Processing Logs</h3>
+                            <div id="fileLogList" class="activity-list"></div>
+                        </div>
+                    </div>
+                </section>
+            </section>
+        </main>
+    </div>
+
+    <div id="drawerOverlay" class="drawer-overlay hidden"></div>
+    <aside id="paymentDrawer" class="payment-drawer hidden" aria-label="Payment action drawer">
+        <header class="drawer-header">
+            <h2>Payment Action</h2>
+            <button id="closeDrawerBtn" class="icon-button" type="button" aria-label="Close payment action">x</button>
+        </header>
+
+        <div class="drawer-section">
+            <label class="radio-card selected">
+                <input type="radio" name="paymentAction" value="proceed" checked>
+                <span>Proceed To "Initiate bank Payment Step"</span>
+            </label>
+            <label class="radio-card">
+                <input type="radio" name="paymentAction" value="hold">
+                <span>Hold The Payment To Initiate Bank Payment</span>
+            </label>
+        </div>
+
+        <div class="drawer-section form-section">
+            <label for="tdsInput">TDS(Rs)<sup>*</sup></label>
+            <input id="tdsInput" class="input full" type="number" value="0" min="0">
+
+            <label for="processDateInput">Tentative Process Date<sup>*</sup></label>
+            <input id="processDateInput" class="input full" type="date">
+            <small>Date cannot be before today</small>
+
+            <button id="drawerInitiateBtn" class="button primary drawer-submit" type="button">Initiate</button>
+        </div>
+    </aside>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <script src="/app.js"></script>
+</body>
+</html>

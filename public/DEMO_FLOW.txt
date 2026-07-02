@@ -1,0 +1,47 @@
+DEMO FLOW - BANK PAYMENT HANDOFF SERVICE
+========================================
+
+Latest S3 flow:
+
+upload-payment-file/
+- Contains handoff TXT files waiting for bank delivery.
+
+response-payment-file/
+- Temporarily contains response TXT files received from bank.
+
+archive-payment-file/
+- Contains processed bank response TXT files after reconciliation.
+
+
+Browser demo order:
+
+1. Seed Demo Data
+   Creates local MySQL demo payment rows.
+
+2. Initiate
+   Moves payment to Initiate Bank Payment.
+
+3. Process to Bank
+   Moves payment to Ready For Processing.
+
+4. Submit & Generate HandOff
+   Creates TXT handoff file and stores it in upload-payment-file/.
+
+5. Run Outbound Watcher
+   Downloads handoff from upload-payment-file/ and uploads it to the bank server.
+
+6. Run Mock Bank
+   Simulates bank processing and creates response TXT.
+
+7. Run Inbound Poller
+   In real mode this runs every 1 hour.
+   Downloads response from bank server and uploads it to response-payment-file/.
+
+8. Run Reconciliation
+   Reads response-payment-file/, updates DB status/UTR, and moves the response file to archive-payment-file/.
+
+
+Final expected result:
+- Closed Payment shows SUCCESS.
+- UTR number is visible.
+- Recent file logs show OUTBOUND, INBOUND_SFTP, and RECONCILIATION success.

@@ -1,0 +1,102 @@
+LOCAL XAMPP SETUP - LATEST FLOW
+===============================
+
+Database:
+payment_system
+
+Local env:
+DB_ENABLED=true
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_USER=root
+DB_PASSWORD=
+DB_NAME=payment_system
+USE_REAL_SERVICES=false
+UPLOAD_PAYMENT_FILE_PREFIX=upload-payment-file/
+RESPONSE_PAYMENT_FILE_PREFIX=response-payment-file/
+ARCHIVE_PAYMENT_FILE_PREFIX=archive-payment-file/
+
+
+STEPS
+=====
+
+1. Start XAMPP MySQL.
+
+2. Install packages:
+npm install
+
+3. Initialize database:
+npm run db:init
+
+4. Check database:
+npm run db:check
+
+5. Run E2E:
+npm run test:e2e:bank
+
+6. Start app:
+npm run dev
+
+7. Open:
+http://localhost:3000/bank-payment
+
+
+WHAT EACH COMMAND PROVES
+========================
+
+npm run db:init
+Creates or updates the local payment_system database tables.
+
+npm run db:check
+Confirms Node.js can connect to XAMPP MySQL and shows table/status counts.
+
+npm run test:e2e:bank
+Runs the complete backend automation:
+- generate handoff TXT
+- upload to upload-payment-file/
+- outbound delivery to bank input
+- mock bank response creation
+- inbound polling to response-payment-file/
+- reconciliation update to SUCCESS with UTR
+- archive processed response file to archive-payment-file/
+
+npm run dev
+Starts the browser demo API/UI on port 3000.
+
+
+LOCAL MOCK FOLDERS
+==================
+
+Mock S3 upload folder:
+temp/mock-s3/upload-payment-file/
+
+Mock S3 response folder:
+temp/mock-s3/response-payment-file/
+
+Mock S3 archive folder:
+temp/mock-s3/archive-payment-file/
+
+Mock bank input:
+temp/mock-bank/Input/
+
+Mock bank output:
+temp/mock-bank/Output/
+
+Mock bank archive:
+temp/mock-bank/Processed/
+
+
+LOCAL DEMO ORDER
+================
+
+Seed Demo Data
+Initiate
+Process to Bank
+Submit & Generate HandOff
+Run Outbound Watcher
+Run Mock Bank
+Run Inbound Poller
+Run Reconciliation
+
+After reconciliation:
+Closed Payment should show SUCCESS with UTR.

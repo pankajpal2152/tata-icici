@@ -1,0 +1,413 @@
+HANDOFF FILE PAYMENT INTEGRATION SERVICE - SCENARIO BASED ARCHITECTURE
+=====================================================================
+
+This document follows the latest senior developer instruction.
+
+Main purpose:
+The Node.js service handles background movement of handoff TXT files between S3, the bank server, and the local application database.
+
+Important context:
+- The handoff TXT file is already generated before this flow starts.
+- The handoff TXT file is available in the S3 folder upload-payment-file/.
+- One TXT file can contain multiple payment transaction rows.
+- One bank response TXT file can contain multiple transaction results.
+- The browser demo has manual buttons so the same background steps can be shown step by step.
+
+
+S3 FOLDER STRUCTURE
+===================
+
+1. upload-payment-file/
+   Purpose:
+   Stores handoff TXT files that must be sent to the bank.
+
+   Watcher:
+   Outbound Delivery background service watches this folder.
+
+2. response-payment-file/
+   Purpose:
+   Temporarily stores response TXT files received from the bank server.
+
+   Watcher:
+   Reconciliation background service watches this folder.
+
+3. archive-payment-file/
+   Purpose:
+   Stores processed bank response TXT files after successful reconciliation.
+
+   Reason:
+   The senior developer's latest instruction says the response file must be saved into the S3 Archive folder after reconciliation.
+
+
+STEP 1 - OUTBOUND DELIVERY TO BANK - BACKGROUND SERVICE
+======================================================
+
+Service responsibility:
+Continuously watch the S3 bucket upload-payment-file/ folder for new handoff TXT files.
+
+Scenario 1 - No New File
+------------------------
+
+1. Outbound service checks upload-payment-file/.
+2. No new unprocessed TXT file is found.
+3. Service logs that there is no new file.
+4. Process does not proceed further.
+5. Background service ends.
+
+Expected result:
+- No bank connection is opened.
+- No database payment status is changed.
+
+
+Scenario 2 - New File Found
+---------------------------
+
+1. Outbound service checks upload-payment-file/.
+2. A new handoff TXT file is found.
+3. Service checks file_processing_logs to prevent duplicate processing.
+4. Service locks the matching payment_batches row.
+5. Service downloads the handoff TXT file from S3.
+6. Service connects to the bank server using:
+   - IP or host
+   - username
+   - password or private key
+7. Service navigates to the designated bank target/input folder.
+8. Service uploads the downloaded handoff TXT file to the bank server.
+9. Service closes the bank server connection.
+10. payments.status changes from FILE_GENERATED to SENT_TO_BANK.
+11. payment_batches.status changes from FILE_GENERATED to SENT_TO_BANK.
+12. file_processing_logs records OUTBOUND SUCCESS.
+13. Background service ends.
+
+Expected result:
+- The payment is visible in Payment Under Process.
+- UTR is not available yet.
+- The application is waiting for bank response.
+
+
+STEP 2 - INBOUND POLLING FROM BANK - BACKGROUND SERVICE EVERY 1 HOUR
+====================================================================
+
+Service responsibility:
+Watch the bank SFTP/server output folder for updated response handoff files from the bank.
+
+Schedule:
+INBOUND_CRON=0 * * * *
+
+Meaning:
+The inbound polling service runs every 1 hour in the background.
+
+Browser demo note:
+For demo purpose, the UI has a Run Inbound Poller button. This runs the same process immediately so we do not need to wait for one hour during review.
+
+
+Scenario 1 - No Bank Response File
+----------------------------------
+
+1. Inbound polling service connects to the bank server.
+2. Service checks the configured bank output folder.
+3. No response TXT file is found.
+4. Service logs that no response file is available.
+5. Service closes the bank server connection.
+6. Background service ends.
+
+Expected result:
+- Payment remains in Payment Under Process.
+- No S3 response file is created.
+- No UTR is updated.
+
+
+Scenario 2 - Bank Response File Found
+-------------------------------------
+
+1. Inbound polling service connects to the bank server.
+2. Service checks the configured bank output folder.
+3. Updated response handoff TXT file is found.
+4. Service downloads the response TXT file.
+5. Service uploads the downloaded response file to S3:
+   response-payment-file/<response-file-name>.txt
+6. Service records INBOUND_SFTP SUCCESS in file_processing_logs.
+7. Service archives the bank-side response file on the bank server/processed folder.
+8. Service closes the bank server connection.
+9. Background service ends.
+
+Expected result:
+- The bank response file is now available in response-payment-file/.
+- Payment status is not updated in this step.
+- UTR is not updated in this step.
+- Reconciliation is responsible for DB update.
+
+
+STEP 3 - RECONCILIATION - BACKGROUND SERVICE
+============================================
+
+Service responsibility:
+Watch S3 response-payment-file/ for new bank response files, read them, update payment status/UTR, then archive the processed response file in S3.
+
+
+Scenario 1 - No Response File In S3
+-----------------------------------
+
+1. Reconciliation service checks response-payment-file/.
+2. No response TXT file is found.
+3. Service logs that no response file is available.
+4. Background service ends.
+
+Expected result:
+- No payment record is changed.
+- No archive file is created.
+
+
+Scenario 2 - Response File Found And Payment Successful
+-------------------------------------------------------
+
+1. Reconciliation service checks response-payment-file/.
+2. New response TXT file is found.
+3. Service downloads the response TXT file from S3.
+4. Parser reads each transaction row.
+5. Status is extracted as SUCCESS.
+6. UTR number is extracted from the response row.
+7. The respective payment record is updated:
+   - payments.status = SUCCESS
+   - payments.utr_number = bank UTR number
+   - payments.bank_response_file_name = response file name
+8. payment_batches.bank_response_received_at is updated.
+9. payment_logs records the transaction status change.
+10. The processed response TXT file is moved from response-payment-file/ to:
+    archive-payment-file/<response-file-name>.txt
+11. file_processing_logs records RECONCILIATION SUCCESS.
+12. Background service ends.
+
+Expected result:
+- Payment is visible in Closed Payment.
+- Final status is SUCCESS.
+- UTR number is visible in the UI and stored in database.
+- The response file is saved in the S3 Archive folder.
+
+
+Scenario 3 - Response File Found And Payment Failed
+---------------------------------------------------
+
+1. Reconciliation service reads response-payment-file/.
+2. Response row status is FAILED.
+3. Failure reason/remarks are extracted when available.
+4. The respective payment record is updated:
+   - payments.status = FAILED
+   - payments.remarks = bank failure reason
+   - payments.bank_response_file_name = response file name
+5. payment_logs records the transaction status change.
+6. Response TXT file is moved to archive-payment-file/.
+7. Background service ends.
+
+Expected result:
+- Payment is visible in Closed Payment.
+- Final status is FAILED.
+- Remarks show the failure reason.
+- Response file is saved in the S3 Archive folder.
+
+
+Scenario 4 - Response File Found And Payment Pending
+----------------------------------------------------
+
+1. Reconciliation service reads response-payment-file/.
+2. Response row status is PENDING.
+3. Pending message is extracted when available.
+4. The respective payment record is updated:
+   - payments.status = PENDING
+   - payments.remarks = pending message, if available
+   - payments.bank_response_file_name = response file name
+5. payment_logs records the transaction status change.
+6. Response TXT file is moved to archive-payment-file/.
+7. Background service ends.
+
+Expected result:
+- Payment remains visible in Payment Under Process.
+- UTR may be blank until the bank sends SUCCESS later.
+- Response file is saved in the S3 Archive folder.
+
+
+Scenario 5 - Invalid Response File
+----------------------------------
+
+1. Reconciliation service finds a response file in response-payment-file/.
+2. Parser cannot process any valid transaction row.
+3. file_processing_logs records RECONCILIATION FAILED.
+4. Invalid response file remains in response-payment-file/ for manual review.
+5. Background service ends.
+
+Expected result:
+- No payment record is incorrectly updated.
+- File is not archived because reconciliation did not complete successfully.
+
+
+DATABASE TABLES
+===============
+
+payments
+Stores each payment transaction and current payment state.
+
+payment_batches
+Stores each handoff TXT file batch, S3 key, and batch-level status.
+
+payment_logs
+Stores transaction-level audit trail.
+
+file_processing_logs
+Stores file-level processing logs and prevents duplicate processing.
+
+watcher_state
+Reserved for future watcher cursor/state values.
+
+
+PAYMENT STATUS FLOW
+===================
+
+PENDING_PROCESSING
+Payment is waiting for user action.
+
+ON_HOLD
+Payment is held by user.
+
+INITIATE_BANK_PAYMENT
+Payment is approved for bank payment initiation.
+
+READY_FOR_PROCESSING
+Payment is ready for handoff file generation.
+
+FILE_GENERATED
+Handoff TXT file exists in upload-payment-file/.
+
+SENT_TO_BANK
+Outbound service sent the TXT file to bank server.
+
+PENDING
+Bank response says payment is still pending.
+
+SUCCESS
+Bank response says payment succeeded and UTR is available.
+
+FAILED
+Bank response says payment failed.
+
+
+IDEMPOTENCY AND DUPLICATE PREVENTION
+====================================
+
+Outbound duplicate prevention:
+OUTBOUND + file_key + SUCCESS prevents duplicate upload to bank server.
+
+Inbound duplicate prevention:
+INBOUND_SFTP + bank remote path + SUCCESS prevents storing the same bank response again.
+
+Reconciliation duplicate prevention:
+RECONCILIATION + response S3 key + SUCCESS prevents duplicate parsing.
+
+UTR protection:
+If a payment already has a valid UTR number, duplicate response rows do not overwrite it.
+
+
+LOCAL VS CODE TERMINAL TEST PROCESS
+===================================
+
+Step 1 - Open project in VS Code
+C:\Users\panka\Desktop\tata icici (2)\tata icici
+
+Step 2 - Start local MySQL
+Open XAMPP Control Panel and start MySQL.
+
+Step 3 - Install dependencies
+npm install
+
+Step 4 - Initialize database
+npm run db:init
+
+Step 5 - Check database connection
+npm run db:check
+
+Expected:
+Connected successfully to payment_system.
+
+Step 6 - Run full automated bank flow
+npm run test:e2e:bank
+
+Expected:
+- Handoff file is generated.
+- Handoff file is stored in upload-payment-file/.
+- Outbound watcher sends file to mock bank input.
+- Mock bank creates response file.
+- Inbound poller uploads response to response-payment-file/.
+- Reconciliation updates MySQL with SUCCESS and UTR.
+- Reconciliation moves response file to archive-payment-file/.
+- Test prints PASS.
+
+Step 7 - Start application
+npm run dev
+
+Expected:
+Payment Integration API running on port 3000.
+
+
+BROWSER DEMO PROCESS FOR SENIOR DEVELOPER
+=========================================
+
+Open:
+http://localhost:3000/bank-payment
+
+Hard refresh:
+Ctrl + F5
+
+Demo steps:
+1. Click Seed Demo Data.
+2. In Pending Processing, click Initiate for one payment.
+3. In the side drawer, click Initiate.
+4. Open Initiate Bank Payment.
+5. Select the row and click Process to Bank.
+6. Open Process to Bank.
+7. Select the row and click Submit & Generate HandOff.
+8. Explain that the handoff TXT file is now available in upload-payment-file/.
+9. Click Run Outbound Watcher.
+10. Explain that the background service sent the TXT file to the bank server.
+11. Open Payment Under Process and show status SENT_TO_BANK.
+12. Click Run Mock Bank.
+13. Explain that this locally simulates the bank generating a response file.
+14. Click Run Inbound Poller.
+15. Explain that inbound polling runs every 1 hour in real background mode, but the button runs it immediately for demo.
+16. Explain that the response TXT file is now in response-payment-file/.
+17. Click Run Reconciliation.
+18. Explain that reconciliation reads response-payment-file/, updates DB, saves UTR/status, and archives the response file into archive-payment-file/.
+19. Open Closed Payment.
+20. Show SUCCESS and UTR number.
+
+
+ENVIRONMENT VARIABLES
+=====================
+
+S3 folders:
+UPLOAD_PAYMENT_FILE_PREFIX=upload-payment-file/
+RESPONSE_PAYMENT_FILE_PREFIX=response-payment-file/
+ARCHIVE_PAYMENT_FILE_PREFIX=archive-payment-file/
+
+Backward-compatible aliases:
+OUTBOUND_WATCH_PREFIX=upload-payment-file/
+INBOUND_WATCH_PREFIX=response-payment-file/
+
+Cron schedules:
+OUTBOUND_CRON=* * * * *
+INBOUND_CRON=0 * * * *
+RECONCILIATION_CRON=* * * * *
+
+Local mock mode:
+USE_REAL_SERVICES=false
+
+Dev/live real mode:
+USE_REAL_SERVICES=true
+
+
+WHAT TO TELL SENIOR DEVELOPER
+=============================
+
+1. The latest flow starts from the existing handoff TXT file in S3 upload-payment-file/.
+2. Outbound background service watches upload-payment-file/ and sends new files to the bank server.
+3. Inbound polling runs every 1 hour and moves bank response files into response-payment-file/.
+4. Reconciliation watches response-payment-file/, updates payment status and UTR in DB, then archives the response file into archive-payment-file/.
+5. Local browser buttons run the same services manually so the complete flow can be demonstrated without waiting for cron timing.

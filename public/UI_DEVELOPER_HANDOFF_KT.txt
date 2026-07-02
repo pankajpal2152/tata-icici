@@ -1,0 +1,99 @@
+UI DEVELOPER HANDOFF KT - LATEST ARCHITECTURE
+=============================================
+
+Main page:
+/bank-payment
+
+Direct tabs:
+/bank-payment?tab=pending
+/bank-payment?tab=initiate
+/bank-payment?tab=process
+/bank-payment?tab=underProcess
+/bank-payment?tab=closed
+
+
+S3 FOLDER LABELS TO SHOW
+========================
+
+Use these exact labels:
+
+upload-payment-file/
+response-payment-file/
+archive-payment-file/
+
+Do not show the old labels outbound/ or inbound/ in new UI text.
+
+
+UI STAGES
+=========
+
+Pending Processing:
+Shows PENDING_PROCESSING.
+
+Initiate Bank Payment:
+Shows INITIATE_BANK_PAYMENT.
+
+Process to Bank:
+Shows READY_FOR_PROCESSING and FILE_GENERATED.
+After handoff, generated TXT file notice should show upload-payment-file/<file>.
+
+Payment Under Process:
+Shows SENT_TO_BANK and PENDING.
+
+Closed Payment:
+Shows SUCCESS and FAILED.
+SUCCESS rows show UTR number.
+
+
+BACKEND FLOW MONITOR BUTTONS
+============================
+
+Run Outbound Watcher:
+Reads upload-payment-file/ and sends TXT to bank.
+After success, payment moves to Payment Under Process.
+
+Run Mock Bank:
+Local-only simulator for bank response creation.
+
+Run Inbound Poller:
+Downloads bank response from SFTP output and uploads to response-payment-file/.
+This does not update DB status/UTR.
+In real background mode, this job runs every 1 hour.
+
+Run Reconciliation:
+Reads response-payment-file/, updates DB with status/UTR, and archives processed response file in archive-payment-file/.
+After success, payment moves to Closed Payment.
+
+
+API ENDPOINTS USED BY UI
+========================
+
+GET /api/payments?view=<view>
+POST /api/payments/initiate
+POST /api/payments/process-to-bank
+GET /api/payments/download-batch?transactionIds=<ids>
+POST /api/demo/seed-payments
+POST /api/demo/run-outbound
+POST /api/demo/run-bank-simulator
+POST /api/demo/run-inbound
+POST /api/demo/run-reconciliation
+GET /api/payments/dashboard-summary
+
+
+IMPORTANT UI EXPLANATION
+========================
+
+After Submit & Generate HandOff:
+- Payment remains in Process to Bank as FILE_GENERATED.
+- TXT file is in upload-payment-file/.
+
+After Run Outbound Watcher:
+- Payment moves to Payment Under Process as SENT_TO_BANK.
+
+After Run Inbound Poller:
+- Bank response is stored in response-payment-file/.
+- Payment is still under process.
+
+After Run Reconciliation:
+- Payment moves to Closed Payment with UTR.
+- Response file is moved from response-payment-file/ to archive-payment-file/.

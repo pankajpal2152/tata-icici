@@ -1,0 +1,139 @@
+RUN AND TEST GUIDE - HANDOFF FILE PAYMENT INTEGRATION SERVICE
+=============================================================
+
+Use this guide to run, test, and demonstrate the updated flow from VS Code terminal and browser.
+
+
+PROJECT LOCATION
+================
+
+C:\Users\panka\Desktop\tata icici (2)\tata icici
+
+
+LATEST SENIOR ARCHITECTURE MATCH
+================================
+
+1. Outbound service watches S3 upload-payment-file/.
+2. If no file is found, the service ends.
+3. If a new handoff TXT file is found, it is downloaded and uploaded to the bank server.
+4. Inbound polling service runs every 1 hour and watches the bank output folder.
+5. If a bank response TXT file is found, it is downloaded and uploaded to S3 response-payment-file/.
+6. Reconciliation service watches response-payment-file/.
+7. Reconciliation extracts payment status and UTR.
+8. Reconciliation updates the database payment record.
+9. Reconciliation moves the processed response TXT file to S3 archive-payment-file/.
+
+
+VS CODE TERMINAL SETUP
+======================
+
+Step 1:
+Open XAMPP Control Panel and start MySQL.
+
+Step 2:
+Open VS Code terminal inside the project folder.
+
+Step 3:
+Install packages:
+npm install
+
+Step 4:
+Initialize database:
+npm run db:init
+
+Step 5:
+Check database:
+npm run db:check
+
+Expected:
+Connected successfully to payment_system.
+
+Step 6:
+Run complete automation test:
+npm run test:e2e:bank
+
+Expected PASS output:
+PASS: handoff file generated, sent to mock bank, response parsed, MySQL updated with UTR, and response archived in S3.
+
+Step 7:
+Start application:
+npm run dev
+
+Expected:
+Payment Integration API running on port 3000.
+
+
+BROWSER DEMO
+============
+
+Open:
+http://localhost:3000/bank-payment
+
+Hard refresh:
+Ctrl + F5
+
+Demo button order:
+1. Seed Demo Data
+2. Initiate
+3. Process to Bank
+4. Submit & Generate HandOff
+5. Run Outbound Watcher
+6. Run Mock Bank
+7. Run Inbound Poller
+8. Run Reconciliation
+
+
+EXPECTED DEMO RESULT
+====================
+
+After Submit & Generate HandOff:
+- TXT handoff file appears in upload-payment-file/.
+- Payment status is FILE_GENERATED.
+
+After Run Outbound Watcher:
+- TXT file is sent to the bank server.
+- Payment appears in Payment Under Process as SENT_TO_BANK.
+
+After Run Mock Bank:
+- Local mock bank creates response TXT file.
+
+After Run Inbound Poller:
+- Response file appears in response-payment-file/.
+- Payment still remains under process.
+- In real background mode this service runs every 1 hour.
+
+After Run Reconciliation:
+- Response file is read.
+- Payment moves to Closed Payment.
+- SUCCESS and UTR number are visible.
+- Response file is moved from response-payment-file/ to archive-payment-file/.
+
+
+KEY API ENDPOINTS
+=================
+
+Manual local outbound:
+POST /api/demo/run-outbound
+
+Manual local bank simulator:
+POST /api/demo/run-bank-simulator
+
+Manual local inbound polling:
+POST /api/demo/run-inbound
+
+Manual local reconciliation:
+POST /api/demo/run-reconciliation
+
+Health:
+GET /health
+GET /health/db
+
+
+WHAT TO TELL SENIOR DEVELOPER
+=============================
+
+1. The latest background flow starts from upload-payment-file/.
+2. Outbound service delivers handoff files to the bank server.
+3. Inbound poller runs every 1 hour and only stores bank responses in response-payment-file/.
+4. Reconciliation updates DB and UTR/status.
+5. After successful reconciliation, the response file is archived in archive-payment-file/.

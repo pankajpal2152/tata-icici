@@ -1,0 +1,177 @@
+BROWSER DEMO STEP BY STEP - SENIOR DEVELOPER WALKTHROUGH
+========================================================
+
+Use this file while showing the application in the browser.
+
+
+BEFORE DEMO
+===========
+
+1. Open XAMPP Control Panel.
+2. Start MySQL.
+3. Open VS Code terminal in:
+   C:\Users\panka\Desktop\tata icici (2)\tata icici
+4. Run:
+   npm run db:init
+   npm run db:check
+   npm run test:e2e:bank
+   npm run dev
+5. Open browser:
+   http://localhost:3000/bank-payment
+6. Hard refresh:
+   Ctrl + F5
+
+
+WHAT TO SAY FIRST
+=================
+
+This demo follows the latest senior architecture:
+
+1. Outbound watcher reads handoff TXT files from S3 upload-payment-file/.
+2. Outbound watcher sends the TXT file to the bank server.
+3. Inbound poller runs every 1 hour in real mode and reads the bank response from the bank server.
+4. Inbound poller stores the response TXT file in S3 response-payment-file/.
+5. Reconciliation reads response-payment-file/, updates DB with status/UTR, and archives the response file into archive-payment-file/.
+
+
+DEMO STEPS IN BROWSER
+=====================
+
+Step 1 - Seed Demo Data
+-----------------------
+
+Click:
+Seed Demo Data
+
+Explain:
+This creates local demo payment rows in MySQL for testing.
+
+Expected:
+Rows are visible in Pending Processing.
+
+
+Step 2 - Initiate Payment
+-------------------------
+
+Click:
+Initiate
+
+In drawer:
+Click Initiate
+
+Explain:
+This moves payment from Pending Processing to Initiate Bank Payment.
+
+
+Step 3 - Process To Bank
+------------------------
+
+Open tab:
+Initiate Bank Payment
+
+Select row.
+
+Click:
+Process to Bank
+
+Explain:
+This marks the payment ready for handoff file generation.
+
+
+Step 4 - Submit And Generate HandOff
+------------------------------------
+
+Open tab:
+Process to Bank
+
+Select row.
+
+Click:
+Submit & Generate HandOff
+
+Explain:
+The handoff TXT file is created for demo and stored in S3 upload-payment-file/.
+In real flow, the same folder contains the file that must be sent to the bank.
+
+Expected:
+Recent Batches shows upload-payment-file/<batch-file>.txt.
+
+
+Step 5 - Run Outbound Watcher
+-----------------------------
+
+Click:
+Run Outbound Watcher
+
+Explain:
+The outbound background service watches upload-payment-file/.
+It found a TXT file, downloaded it, connected to the bank server, uploaded it, and closed the connection.
+
+Expected:
+Payment moves to Payment Under Process with status SENT_TO_BANK.
+
+
+Step 6 - Run Mock Bank
+----------------------
+
+Click:
+Run Mock Bank
+
+Explain:
+This simulates the bank processing the handoff file and creating a response TXT file.
+On dev/live server, the real bank creates this response file.
+
+
+Step 7 - Run Inbound Poller
+---------------------------
+
+Click:
+Run Inbound Poller
+
+Explain:
+The real inbound poller runs every 1 hour.
+For demo, this button runs it immediately.
+It watches the bank output folder, downloads the response file, and uploads it to S3 response-payment-file/.
+
+Expected:
+Recent File Logs shows INBOUND_SFTP SUCCESS.
+Payment remains in Payment Under Process because DB update is not done in this step.
+
+
+Step 8 - Run Reconciliation
+---------------------------
+
+Click:
+Run Reconciliation
+
+Explain:
+Reconciliation watches response-payment-file/.
+It reads the bank response file, extracts payment status and UTR number, updates the database, then moves the processed response file to archive-payment-file/.
+
+Expected:
+Payment moves to Closed Payment.
+Status is SUCCESS.
+UTR number is visible.
+Recent File Logs shows RECONCILIATION SUCCESS.
+
+
+WHAT TO SHOW IN TERMINAL
+========================
+
+Run:
+npm run test:e2e:bank
+
+Point out:
+- Handoff stored in upload-payment-file/.
+- Outbound watcher sent file to mock bank.
+- Inbound poller uploaded response to response-payment-file/.
+- Reconciliation updated MySQL with UTR/status.
+- Response file moved to archive-payment-file/.
+- PASS message is printed.
+
+
+FINAL DEMO STATEMENT
+====================
+
+The application is now matching the latest flow:
+upload-payment-file -> bank server -> response-payment-file -> database update -> archive-payment-file.

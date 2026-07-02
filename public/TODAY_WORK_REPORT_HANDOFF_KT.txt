@@ -1,0 +1,78 @@
+TODAY WORK REPORT AND HANDOFF KT
+================================
+
+Latest senior instruction implemented:
+
+1. Outbound service watches upload-payment-file/ and sends files to bank server.
+2. Inbound polling service runs every 1 hour, watches bank output, and stores responses in response-payment-file/.
+3. Reconciliation service watches response-payment-file/, updates payment UTR/status, then archives the response file into archive-payment-file/.
+
+
+CODE UPDATED
+============
+
+app.js
+- Added reconciliation cron.
+- Added /api/demo/run-reconciliation route.
+
+controllers/paymentController.js
+- Added reconciliation API handler.
+- Updated ingestion response messages.
+
+services/s3Service.js
+- Added S3 move/archive support for processed response files.
+- Updated default folders.
+
+services/outboundService.js
+- Watches upload-payment-file/.
+
+services/inboundService.js
+- Now only polls bank output and uploads responses to response-payment-file/.
+
+services/reconciliationService.js
+- Watches response-payment-file/.
+- Parses bank response.
+- Updates DB.
+- Archives response file to archive-payment-file/ after successful processing.
+
+public/index.html
+- Added Run Reconciliation button.
+- Renamed inbound button to Run Inbound Poller.
+
+public/app.js
+- Updated UI flow and labels.
+- Uses upload-payment-file/, response-payment-file/, and archive-payment-file/.
+
+scripts/e2eBankFlow.js
+- Updated to test inbound polling and reconciliation separately.
+
+
+VERIFIED
+========
+
+Command:
+npm run test:e2e:bank
+
+Result:
+PASS
+
+Verified sequence:
+- Handoff stored in temp/mock-s3/upload-payment-file/
+- Outbound sent file to mock bank
+- Mock bank generated response
+- Inbound poller stored response in temp/mock-s3/response-payment-file/
+- Reconciliation updated payment to SUCCESS with UTR
+- Reconciliation moved response file to temp/mock-s3/archive-payment-file/
+
+
+DEMO BUTTON ORDER
+=================
+
+1. Seed Demo Data
+2. Initiate
+3. Process to Bank
+4. Submit & Generate HandOff
+5. Run Outbound Watcher
+6. Run Mock Bank
+7. Run Inbound Poller
+8. Run Reconciliation
